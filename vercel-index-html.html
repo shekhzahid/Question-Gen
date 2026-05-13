@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Shekh OD Question Generator</title>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:linear-gradient(135deg,#0f0c29 0%,#302b63 50%,#24243e 100%);min-height:100vh;font-family:Georgia,serif;color:#f0f0f0}
+  textarea,input{font-family:Georgia,serif}
+  ::-webkit-scrollbar{width:6px}
+  ::-webkit-scrollbar-track{background:rgba(255,255,255,0.05)}
+  ::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.2);border-radius:3px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useRef } = React;
+
+/* ── Data ──────────────────────────────────────────────────────────────── */
+const P_TYPES = [
+  { id:"T1",  label:"T1 – What If It Didn't Exist?",    desc:"Frame a scenario where the concept is absent and ask the student to reason about the consequence." },
+  { id:"T2",  label:"T2 – Unexpected Answers",           desc:"Students think they solved it, but missed a concept — leading to a wrong answer." },
+  { id:"T3",  label:"T3 – Real-Life Analogy Bridge",     desc:"Connects an abstract concept to a vivid real-world analogy so students feel it, not just know it." },
+  { id:"T4",  label:"T4 – Layered Thinking",             desc:"Multiple layers of concepts applied; breaks problems into step-by-step parts." },
+  { id:"T5",  label:"T5 – Divergent Lens",               desc:"See the concept from multiple angles at once — rewards wide thinking over deep." },
+  { id:"T6",  label:"T6 – Decision-Making",              desc:"Choosing between options or strategies with trade-offs; develops critical reasoning." },
+  { id:"T7",  label:"T7 – Visual Understanding",         desc:"Uses visual aids, diagrams, or graphical representations to solve problems." },
+  { id:"T8",  label:"T8 – Unlock the Concept",           desc:"Rigorous questions with a hidden insight — rewards deep thinking over routine application." },
+  { id:"T9",  label:"T9 – Riddle-Based",                 desc:"Presented as riddles or puzzles; requires creative thinking to find the solution." },
+  { id:"T10", label:"T10 – Out of the Box Thinking",     desc:"Goes beyond traditional methods; encourages innovative, non-conventional solutions." },
+  { id:"T11", label:"T11 – AMC & Olympiad Style",        desc:"Higher-level competitive exam questions that stretch mathematical understanding." },
+  { id:"T12", label:"T12 – Putnam Style",                desc:"Very advanced questions requiring deep mathematical insight beyond classroom level." },
+];
+const D_TYPES = [
+  { id:"D1", label:"D1 – Common Misconception",      desc:"Targets a mistake many learners commonly make." },
+  { id:"D2", label:"D2 – Concept Check",             desc:"Tests true understanding, not just memorisation." },
+  { id:"D4", label:"D4 – Gap in Understanding",      desc:"Reveals incomplete or missing knowledge." },
+  { id:"D5", label:"D5 – Confusing Representation",  desc:"Misleading wording, symbols, or format tricks the learner." },
+];
+const ALL_TYPES = [...P_TYPES, ...D_TYPES];
+const CLASSES   = Array.from({length:8}, (_, i) => i + 3);
+const LETTERS   = ["A","B","C","D"];
+
+const TYPE_PROMPTS = {
+  T1: "Design the question around the theme: 'If this concept didn't exist, what would happen?' Frame a scenario where the concept is absent and ask the student to reason about the consequence.",
+  T2: "Design a question where students will confidently arrive at a WRONG answer because they missed a subtle but critical concept.",
+  T3: "Build the question around a vivid real-life analogy that maps directly onto the concept. The analogy should feel intuitive and memorable, not forced.",
+  T4: "Create a question requiring MULTIPLE LAYERS of thinking — apply more than one concept in sequence.",
+  T5: "Design a question that demands divergent thinking — the ability to see a concept from multiple directions simultaneously.",
+  T6: "Frame a DECISION between two or more strategies or options, each with trade-offs.",
+  T7: "Ground the question in a VISUAL or DIAGRAM.",
+  T8: "Design a rigorous question with a hidden insight that a surface-level thinker will miss.",
+  T9: "Present the question as a RIDDLE.",
+  T10:"Require OUT-OF-THE-BOX thinking — a non-standard or creative leap.",
+  T11:"Write an AMC or OLYMPIAD-style question — competition-level difficulty.",
+  T12:"Write a PUTNAM-style question — deeply rigorous, requiring mathematical maturity.",
+  D1: "Design the question so that one wrong answer option directly reflects a COMMON MISCONCEPTION.",
+  D2: "Write a question that tests TRUE CONCEPTUAL UNDERSTANDING, not memorisation.",
+  D4: "Design the question to expose a GAP IN UNDERSTANDING — a missing link in the learner's knowledge.",
+  D5: "Create a question where CONFUSING REPRESENTATION is the core challenge.",
+};
+
+const SITUATION_POOL = [
+  "a cricket match","a school canteen","a space mission","a recipe contest","a road trip",
+  "a garden","a birthday party","a library","a superhero adventure","a wildlife safari",
+  "a construction site","a video game leaderboard","a music concert","a hospital",
+  "a marketplace","a swimming pool","an art class","a treasure hunt","a science experiment",
+  "a football match","a bakery","a bus schedule","a hiking trip","a weather forecast",
+  "a bank","a factory assembly line"
+];
+
+/* ── Helpers ───────────────────────────────────────────────────────────── */
+function parseJSON(text) {
+  const clean = t => t.replace(/```[\w]*\n?/g,"").trim();
+  const tryP  = t => { try { return JSON.parse(t); } catch(e) { return null; } };
+  let r = tryP(text.trim()); if(r) return r;
+  let m = text.match(/\[[\s\S]*\]/); if(m){ r=tryP(m[0]); if(r) return r; }
+  const c = clean(text);
+  r = tryP(c); if(r) return r;
+  m = c.match(/\[[\s\S]*\]/); if(m){ r=tryP(m[0]); if(r) return r; }
+  return null;
+}
+
+function cleanOption(opt) {
+  return (opt||"").replace(/^[A-Da-d][.)]\s*/g,"").trim();
+}
+
+function escRtf(s) {
+  return (s||"")
+    .replace(/\\/g,"\\\\").replace(/\{/g,"\\{").replace(/\}/g,"\\}")
+    .replace(/[^\x00-\x7F]/g, c => "\\'" + c.charCodeAt(0).toString(16).padStart(2,"0"));
+}
+
+function getTypeColor(t) {
+  return (!t || t.startsWith("T")) ? "#7c3aed" : "#e94560";
+}
+
+/* ── Vercel API bridge ─────────────────────────────────────────────────── */
+async function callAI(messages, systemPrompt) {
+  const res = await fetch("/api/generate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ messages, systemPrompt: systemPrompt || "" })
+  });
+  const data = await res.json();
+  if (data.error) throw new Error(data.error);
+  return data.text;
+}
+
+/* ── Styles ────────────────────────────────────────────────────────────── */
+const S = {
+  input: {
+    width:"100%", background:"rgba(255,255,255,0.07)",
+    border:"1px solid rgba(255,255,255,0.12)", borderRadius:8,
+    padding:"10px 12px", color:"#f0f0f0", fontSize:14,
+    outline:"none", boxSizing:"border-box", fontFamily:"inherit"
+  },
+  label: { display:"block", fontSize:12, color:"#999", marginBottom:6, letterSpacing:0.5 },
+};
+
+/* ── Sub-components ────────────────────────────────────────────────────── */
+function Card({ title, children }) {
+  return (
+    <div style={{background:"rgba(255,255,255,0.04)",border:"1px solid rgba(255,255,255,0.08)",borderRadius:14,padding:"20px 22px"}}>
+      <div style={{fontSize:13,fontWeight:"bold",color:"#aaa",letterSpacing:1,textTransform:"uppercase",marginBottom:14}}>{title}</div>
+      {children}
+    </div>
+  );
+}
+
+function Checkbox({ checked, onToggle, label }) {
+  return (
+    <div onClick={onToggle} style={{display:"flex",alignItems:"center",gap:8,cursor:"pointer"}}>
+      <div style={{width:18,height:18,borderRadius:4,flexShrink:0,border:"2px solid "+(checked?"#0ea5e9":"rgba(255,255,255,0.25)"),background:checked?"#0ea5e9":"transparent",display:"flex",alignItems:"center",justifyContent:"center"}}>
+        {checked && <span style={{color:"white",fontSize:12,fontWeight:"bold"}}>✓</span>}
+      </div>
+      <span style={{fontSize:14,color:checked?"#7dd3fc":"#ccc",userSelect:"none"}}>{label}</span>
+    </div>
+  );
+}
+
+/* ── App ───────────────────────────────────────────────────────────────── */
+function App() {
+  const fileRef = useRef(null);
+
+  const [topics,          setTopics]          = useState("");
+  const [selectedClass,   setSelectedClass]   = useState(6);
+  const [specificReqs,    setSpecificReqs]    = useState("");
+  const [showSpecific,    setShowSpecific]    = useState(false);
+  const [selectedTypes,   setSelectedTypes]   = useState([]);
+  const [typeQuantities,  setTypeQuantities]  = useState({});
+  const [sentenceEnabled, setSentenceEnabled] = useState(false);
+  const [wordEnabled,     setWordEnabled]     = useState(false);
+  const [mixedEnabled,    setMixedEnabled]    = useState(false);
+  const [questions,       setQuestions]       = useState([]);
+  const [loading,         setLoading]         = useState(false);
+  const [fileUploading,   setFileUploading]   = useState(false);
+  const [dragging,        setDragging]        = useState(false);
+  const [kbText,          setKbText]          = useState("");
+  const [kbFileName,      setKbFileName]      = useState("");
+  const [kbDragging,      setKbDragging]      = useState(false);
+  const [error,           setError]           = useState("");
+  const [activeTab,       setActiveTab]       = useState("T");
+  const [downloading,     setDownloading]     = useState(false);
+  const [copiedMap,       setCopiedMap]       = useState({});
+  const [variantLoading,  setVariantLoading]  = useState({});
+  const [lotText,         setLotText]         = useState({});
+  const [showLot,         setShowLot]         = useState({});
+  const [sitText,         setSitText]         = useState({});
+  const [showSit,         setShowSit]         = useState({});
+  const kbRef = useRef(null);
+
+  /* drag helpers */
+  const mkDrag = setter => ({
+    onDragOver:  e => { e.preventDefault(); e.stopPropagation(); setter(true);  },
+    onDragEnter: e => { e.preventDefault(); e.stopPropagation(); setter(true);  },
+    onDragLeave: e => { e.preventDefault(); e.stopPropagation(); setter(false); },
+  });
+
+  function toggleType(id) {
+    setSelectedTypes(prev => {
+      if (prev.includes(id)) {
+        setTypeQuantities(q => { const n={...q}; delete n[id]; return n; });
+        return prev.filter(t => t !== id);
+      }
+      setTypeQuantities(q => ({...q, [id]: 0}));
+      return [...prev, id];
+    });
+  }
+
+  function updateQty(id, delta) {
+    setTypeQuantities(p => ({...p, [id]: Math.max(0, (p[id]||0) + delta)}));
+  }
+
+  function getAnswerTypeDesc() {
+    if (mixedEnabled)                   return "mixed: randomly alternate between single word and full sentence answer options (max 6 words each)";
+    if (sentenceEnabled && wordEnabled) return "mixed: some single word, some full sentence (max 6 words)";
+    if (sentenceEnabled)                return "full sentence answer options (max 6 words)";
+    return "single word answer options";
+  }
+
+  /* ── File handlers ─────────────────────────────────────────────────── */
+  async function processTopicFile(file) {
+    setFileUploading(true);
+    try {
+      const txt = await file.text();
+      const extracted = await callAI(
+        [{ role:"user", content:"Extract topics from this text as a comma-separated list only:\n\n" + txt.slice(0,4000) }],
+        ""
+      );
+      setTopics(p => p ? p + ", " + extracted.trim() : extracted.trim());
+    } catch(e) { setError("Failed to extract topics from file."); }
+    setFileUploading(false);
+  }
+
+  async function processKbFile(file) {
+    setKbFileName(file.name);
+    try {
+      const txt = await file.text();
+      setKbText(txt.slice(0, 8000));
+    } catch(e) { setError("Failed to read knowledge base file."); setKbFileName(""); }
+  }
+
+  /* ── Copy ──────────────────────────────────────────────────────────── */
+  function copyQuestion(q, i) {
+    const lines = [q.question, ""];
+    (q.options||[]).forEach((opt, j) => lines.push("("+LETTERS[j]+") "+cleanOption(opt)));
+    const ta = document.createElement("textarea");
+    ta.value = lines.join("\n");
+    ta.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;";
+    document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0,99999);
+    document.execCommand("copy"); document.body.removeChild(ta);
+    setCopiedMap(p => ({...p,[i]:true}));
+    setTimeout(() => setCopiedMap(p => { const n={...p}; delete n[i]; return n; }), 2000);
+  }
+
+  /* ── Generate ──────────────────────────────────────────────────────── */
+  async function generate() {
+    if (!topics.trim())             { setError("Please enter at least one topic."); return; }
+    if (!selectedTypes.length)      { setError("Please select at least one question type."); return; }
+    if (!sentenceEnabled && !wordEnabled && !mixedEnabled)
+                                    { setError("Please select at least one answer option type."); return; }
+    setError(""); setLoading(true); setQuestions([]);
+    const answerTypeDesc = getAnswerTypeDesc();
+    let all = [];
+    try {
+      for (const id of selectedTypes) {
+        const count = typeQuantities[id] || 0;
+        if (!count) continue;
+        const t = ALL_TYPES.find(x => x.id === id);
+        const sys = kbText
+          ? "You are an expert educator. Use this knowledge base:\n" + kbText
+          : "You are an expert educator creating high-quality multiple-choice questions.";
+        const user =
+          "Topics: " + topics + "\n" +
+          "Class: " + selectedClass + "\n" +
+          "Number of questions: " + count + "\n" +
+          "Question type: " + (t ? t.label : id) + "\n" +
+          "Type guidance: " + (TYPE_PROMPTS[id]||"") + "\n" +
+          "Answer options format: " + answerTypeDesc + "\n" +
+          (specificReqs ? "Specific requirements: " + specificReqs + "\n" : "") +
+          "\nRespond ONLY with a raw JSON array. No markdown, no explanation.\n" +
+          "Each object: {\"type\":\""+id+"\",\"question\":\"...\",\"options\":[\"...\",\"...\",\"...\",\"...\"],\"answer\":\"A|B|C|D\",\"explanation\":\"one sentence\"}";
+
+        let parsed = null;
+        for (let attempt = 0; attempt < 3 && !parsed; attempt++) {
+          try {
+            const text = await callAI([{ role:"user", content:user }], sys);
+            parsed = parseJSON(text);
+          } catch(e) {}
+        }
+        if (parsed && Array.isArray(parsed)) {
+          all = [...all, ...parsed];
+          setQuestions([...all]);
+        }
+      }
+      if (!all.length) setError("Generation failed. Please try again.");
+    } catch(e) {
+      if (!all.length) setError("Generation failed: " + e.message);
+    }
+    setLoading(false);
+  }
+
+  /* ── Variant ───────────────────────────────────────────────────────── */
+  async function runVariant(idx, variantId) {
+    const q = questions[idx]; if (!q) return;
+    setVariantLoading(p => ({...p,[idx]:variantId})); setError("");
+    try {
+      let instruction = "";
+      let pickedSit = "";
+
+      if (variantId === "harder") {
+        instruction = "Make this question slightly harder. Keep the same topic and type ("+q.type+"). Add a small twist or extra reasoning step.";
+      } else if (variantId === "situation") {
+        const customSit = (sitText[idx]||"").trim();
+        if (customSit) {
+          pickedSit = customSit;
+        } else {
+          const used = q.usedSituations||[];
+          const avail = SITUATION_POOL.filter(s => !used.includes(s));
+          pickedSit = (avail.length ? avail : SITUATION_POOL)[Math.floor(Math.random()*(avail.length||SITUATION_POOL.length))];
+        }
+        instruction = "Reframe this question using the situation: '"+pickedSit+"'. Keep the same concept, difficulty, and type ("+q.type+") exactly. Only the scenario changes.";
+      } else if (variantId === "different") {
+        instruction = "Generate a completely different question on topic ("+topics+") using type ("+q.type+"). Use a different approach but same underlying concept.";
+      } else if (variantId === "lot") {
+        const thought = (lotText[idx]||"").trim();
+        if (!thought) { setError("Please type something in the Line of Thought field."); setVariantLoading(p=>{const n={...p};delete n[idx];return n;}); return; }
+        instruction = "Using this teacher's direction, generate a new question on topic ("+topics+"): "+thought+". Keep type ("+q.type+").";
+      }
+
+      const sys  = "You are an expert educator.";
+      const user = instruction +
+        "\nOriginal question: " + q.question +
+        "\nRespond ONLY with a raw JSON array with exactly 1 object: " +
+        "{\"type\":\""+q.type+"\",\"question\":\"...\",\"options\":[\"...\",\"...\",\"...\",\"...\"],\"answer\":\"A|B|C|D\",\"explanation\":\"...\"}";
+
+      const text   = await callAI([{ role:"user", content:user }], sys);
+      const parsed = parseJSON(text);
+
+      if (parsed && Array.isArray(parsed) && parsed.length > 0) {
+        const newQ = {
+          ...parsed[0],
+          usedSituations: variantId === "situation"
+            ? [...(q.usedSituations||[]), pickedSit]
+            : (q.usedSituations||[])
+        };
+        setQuestions(prev => { const next=[...prev]; next[idx]=newQ; return next; });
+        if (variantId === "lot") {
+          setShowLot(p => ({...p,[idx]:false}));
+          setLotText(p => ({...p,[idx]:""}));
+        }
+      } else {
+        setError("Variant failed — please try again.");
+      }
+    } catch(e) { setError("Error: " + e.message); }
+    setVariantLoading(p => { const n={...p}; delete n[idx]; return n; });
+  }
+
+  /* ── Download ──────────────────────────────────────────────────────── */
+  function downloadDoc() {
+    if (!questions.length) return; setDownloading(true);
+    try {
+      let rtf = "{\\rtf1\\ansi\\deff0\n{\\fonttbl{\\f0 Times New Roman;}{\\f1 Arial;}}\n{\\colortbl ;\\red233\\green69\\blue96;\\red22\\green160\\blue133;\\red102\\green102\\blue102;}\n\\paperw12240\\paperh15840\\margl1440\\margr1440\\margt1440\\margb1440\n";
+      rtf += "\\pard\\qc\\b\\f1\\fs36 Generated Questions\\b0\\par\n";
+      rtf += "\\pard\\qc\\f1\\fs20\\cf3 Topics: "+escRtf(topics)+"  |  Class: "+selectedClass+"  |  Total: "+questions.length+"\\cf0\\par\n\\pard\\par\n";
+      questions.forEach((q,i) => {
+        rtf += "\\pard\\f1\\fs24\\b Q"+(i+1)+".  ["+escRtf(q.type)+"]  \\b0 "+escRtf(q.question)+"\\par\n";
+        (q.options||[]).forEach((opt,j) => {
+          const isAns = q.answer === LETTERS[j];
+          rtf += isAns
+            ? "\\pard\\li360\\f1\\fs22\\cf2\\b ("+LETTERS[j]+")  "+escRtf(cleanOption(opt))+"\\b0\\cf0\\par\n"
+            : "\\pard\\li360\\f1\\fs22 ("+LETTERS[j]+")  "+escRtf(cleanOption(opt))+"\\par\n";
+        });
+        rtf += "\\pard\\f1\\fs22\\cf2\\b Answer: ("+escRtf(q.answer)+")\\b0\\cf0\\par\n";
+        rtf += "\\pard\\f1\\fs20\\cf3\\i Explanation: "+escRtf(q.explanation||"")+"\\i0\\cf0\\par\n";
+        rtf += "\\pard\\brdrb\\brdrs\\brdrw10\\brsp20 \\par\n\\pard\\par\n";
+      });
+      rtf += "}";
+      const blob = new Blob([rtf], {type:"application/msword"});
+      const url  = URL.createObjectURL(blob);
+      const a    = document.createElement("a");
+      a.href = url; a.download = "Questions_Class"+selectedClass+".doc";
+      document.body.appendChild(a); a.click();
+      document.body.removeChild(a); URL.revokeObjectURL(url);
+    } catch(e) { console.error(e); }
+    setDownloading(false);
+  }
+
+  const totalExpected = selectedTypes.reduce((s,id) => s+(typeQuantities[id]||0), 0);
+
+  /* ── Render ────────────────────────────────────────────────────────── */
+  return (
+    <div style={{minHeight:"100vh",background:"linear-gradient(135deg,#0f0c29 0%,#302b63 50%,#24243e 100%)",fontFamily:"Georgia,serif",color:"#f0f0f0"}}>
+
+      {/* Header */}
+      <div style={{background:"rgba(255,255,255,0.04)",borderBottom:"1px solid rgba(255,255,255,0.08)",padding:"24px 40px",display:"flex",alignItems:"center",gap:16}}>
+        <div style={{width:48,height:48,borderRadius:12,background:"linear-gradient(135deg,#e94560,#7c3aed)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:24,fontWeight:"bold"}}>Q</div>
+        <div>
+          <div style={{fontSize:22,fontWeight:"bold",letterSpacing:1}}>Shekh OD Question Generator</div>
+          <div style={{fontSize:12,color:"#aaa",letterSpacing:2,textTransform:"uppercase"}}>AI Question Generator for Educators · Powered by Gemini</div>
+        </div>
+      </div>
+
+      {/* Main grid */}
+      <div style={{maxWidth:1100,margin:"0 auto",padding:"32px 24px",display:"grid",gridTemplateColumns:"1fr 1fr",gap:32}}>
+
+        {/* LEFT col */}
+        <div style={{display:"flex",flexDirection:"column",gap:20}}>
+
+          {/* Topics */}
+          <Card title="Topics">
+            <label style={S.label}>Enter topics (comma-separated)</label>
+            <textarea value={topics} onChange={e=>setTopics(e.target.value)}
+              placeholder="e.g. Fractions, Decimals, Algebra"
+              style={{...S.input,height:80,resize:"vertical"}}/>
+
+            {/* Topic file drop */}
+            <div {...mkDrag(setDragging)}
+              onDrop={e=>{e.preventDefault();e.stopPropagation();setDragging(false);const f=e.dataTransfer.files;if(f&&f[0])processTopicFile(f[0]);}}
+              style={{marginTop:10,borderRadius:10,padding:"14px 16px",border:"2px dashed "+(dragging?"#c4b5fd":"rgba(255,255,255,0.18)"),background:dragging?"rgba(124,58,237,0.15)":"rgba(255,255,255,0.03)",textAlign:"center"}}>
+              <input ref={fileRef} type="file" accept=".txt,.csv" onChange={e=>{if(e.target.files[0])processTopicFile(e.target.files[0]);e.target.value="";}} style={{display:"none"}} disabled={fileUploading}/>
+              {fileUploading
+                ? <span style={{fontSize:13,color:"#aaa"}}>Extracting topics…</span>
+                : <div>
+                    <div style={{fontSize:22,marginBottom:6}}>📎</div>
+                    <div style={{fontSize:13,color:dragging?"#c4b5fd":"#999"}}>
+                      Drag a .txt / .csv or{" "}
+                      <span onClick={()=>fileRef.current&&fileRef.current.click()} style={{color:"#c4b5fd",cursor:"pointer",textDecoration:"underline"}}>browse</span>
+                      {" "}to extract topics
+                    </div>
+                  </div>
+              }
+            </div>
+          </Card>
+
+          {/* Knowledge Base */}
+          <Card title="Knowledge Base (Optional)">
+            <div {...mkDrag(setKbDragging)}
+              onDrop={e=>{e.preventDefault();e.stopPropagation();setKbDragging(false);const f=e.dataTransfer.files;if(f&&f[0])processKbFile(f[0]);}}
+              style={{borderRadius:10,padding:"14px 16px",border:"2px dashed "+(kbDragging?"#7dd3fc":"rgba(255,255,255,0.18)"),background:kbDragging?"rgba(14,165,233,0.1)":"rgba(255,255,255,0.03)",textAlign:"center"}}>
+              <input ref={kbRef} type="file" accept=".txt,.csv" onChange={e=>{if(e.target.files[0])processKbFile(e.target.files[0]);e.target.value="";}} style={{display:"none"}}/>
+              {kbFileName
+                ? <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:10}}>
+                    <span style={{fontSize:13,color:"#7dd3fc"}}>📄 {kbFileName}</span>
+                    <span onClick={()=>{setKbText("");setKbFileName("");}} style={{fontSize:11,color:"#e94560",cursor:"pointer",textDecoration:"underline"}}>Remove</span>
+                  </div>
+                : <div>
+                    <div style={{fontSize:22,marginBottom:6}}>📚</div>
+                    <div style={{fontSize:13,color:kbDragging?"#7dd3fc":"#999"}}>
+                      Drag or{" "}
+                      <span onClick={()=>kbRef.current&&kbRef.current.click()} style={{color:"#7dd3fc",cursor:"pointer",textDecoration:"underline"}}>browse</span>
+                      {" "}to upload knowledge base (.txt / .csv)
+                    </div>
+                    <div style={{fontSize:11,color:"#555",marginTop:4}}>Questions will be grounded in this content</div>
+                  </div>
+              }
+            </div>
+          </Card>
+
+          {/* Settings */}
+          <Card title="Settings">
+            <div style={{display:"flex",flexDirection:"column",gap:16}}>
+              <div>
+                <label style={S.label}>Class</label>
+                <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+                  {CLASSES.map(c=>(
+                    <button key={c} onClick={()=>setSelectedClass(c)}
+                      style={{padding:"5px 12px",borderRadius:20,border:"none",cursor:"pointer",fontSize:13,
+                        background:selectedClass===c?"linear-gradient(135deg,#0ea5e9,#06b6d4)":"rgba(14,165,233,0.12)",
+                        color:selectedClass===c?"white":"#7dd3fc",fontWeight:selectedClass===c?"bold":"normal"}}>
+                      {c}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label style={S.label}>Answer Option Format</label>
+                <div style={{display:"flex",gap:24,marginTop:6,flexWrap:"wrap"}}>
+                  <Checkbox checked={sentenceEnabled} onToggle={()=>setSentenceEnabled(p=>!p)} label="Full Sentence"/>
+                  <Checkbox checked={wordEnabled}     onToggle={()=>setWordEnabled(p=>!p)}     label="Single Word"/>
+                  <Checkbox checked={mixedEnabled}    onToggle={()=>setMixedEnabled(p=>!p)}    label="Mixed"/>
+                </div>
+              </div>
+            </div>
+          </Card>
+
+          {/* Specific Requirements */}
+          <Card title="Specific Requirements (Optional)">
+            <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:showSpecific?12:0}}>
+              <div onClick={()=>setShowSpecific(p=>!p)}
+                style={{width:44,height:24,borderRadius:12,cursor:"pointer",position:"relative",flexShrink:0,
+                  background:showSpecific?"#7c3aed":"rgba(255,255,255,0.15)",transition:"background 0.25s"}}>
+                <div style={{position:"absolute",top:3,left:showSpecific?23:3,width:18,height:18,borderRadius:"50%",background:"white",transition:"left 0.25s"}}/>
+              </div>
+              <span style={{fontSize:13,color:showSpecific?"#c4b5fd":"#666"}}>{showSpecific?"On":"Off"}</span>
+            </div>
+            {showSpecific&&(
+              <textarea value={specificReqs} onChange={e=>setSpecificReqs(e.target.value)}
+                placeholder="e.g. Avoid negative numbers, include units in answers…"
+                style={{...S.input,height:72,resize:"vertical"}}/>
+            )}
+          </Card>
+
+          {error && (
+            <div style={{background:"rgba(233,69,96,0.15)",border:"1px solid #e94560",borderRadius:8,padding:"12px 16px",color:"#e94560",fontSize:14}}>
+              {error}
+            </div>
+          )}
+
+          <button onClick={generate} disabled={loading}
+            style={{padding:"16px 32px",borderRadius:12,border:"none",cursor:loading?"wait":"pointer",
+              background:loading?"rgba(124,58,237,0.4)":"linear-gradient(135deg,#e94560,#7c3aed)",
+              color:"white",fontSize:16,fontWeight:"bold",letterSpacing:1,
+              boxShadow:loading?"none":"0 4px 20px rgba(124,58,237,0.4)"}}>
+            {loading ? "Generating… ("+questions.length+"/"+totalExpected+")" : "Generate Questions"}
+          </button>
+        </div>
+
+        {/* RIGHT col — type picker */}
+        <div>
+          <Card title="Question Types">
+            <div style={{display:"flex",gap:8,marginBottom:16}}>
+              {["T","D"].map(tab=>(
+                <button key={tab} onClick={()=>setActiveTab(tab)}
+                  style={{padding:"6px 20px",borderRadius:20,border:"none",cursor:"pointer",
+                    background:activeTab===tab?(tab==="T"?"#7c3aed":"#e94560"):"rgba(255,255,255,0.1)",
+                    color:"white",fontWeight:activeTab===tab?"bold":"normal"}}>
+                  {tab==="T"?"T-Types (Thinking)":"D-Types (Diagnostic)"}
+                </button>
+              ))}
+            </div>
+            <div style={{display:"flex",flexDirection:"column",gap:8}}>
+              {(activeTab==="T"?P_TYPES:D_TYPES).map(type=>{
+                const selected = selectedTypes.includes(type.id);
+                const qty      = typeQuantities[type.id]||0;
+                const color    = getTypeColor(type.id);
+                return (
+                  <div key={type.id}
+                    style={{padding:"12px 14px",borderRadius:10,border:"1px solid "+(selected?color:"rgba(255,255,255,0.1)"),
+                      background:selected?(type.id.startsWith("T")?"rgba(124,58,237,0.2)":"rgba(233,69,96,0.2)"):"rgba(255,255,255,0.04)",
+                      display:"flex",alignItems:"center",gap:12}}>
+                    <div onClick={()=>toggleType(type.id)}
+                      style={{width:20,height:20,borderRadius:4,flexShrink:0,cursor:"pointer",
+                        background:selected?color:"rgba(255,255,255,0.15)",
+                        display:"flex",alignItems:"center",justifyContent:"center",fontSize:12}}>
+                      {selected?"✓":""}
+                    </div>
+                    <div style={{flex:1,cursor:"pointer"}} onClick={()=>toggleType(type.id)}>
+                      <div style={{fontWeight:"bold",fontSize:14}}>{type.label}</div>
+                      <div style={{fontSize:12,color:"#aaa",marginTop:2}}>{type.desc}</div>
+                    </div>
+                    {selected&&(
+                      <div style={{display:"flex",alignItems:"center",gap:6,flexShrink:0}} onClick={e=>e.stopPropagation()}>
+                        <button onClick={()=>updateQty(type.id,-1)}
+                          style={{width:24,height:24,borderRadius:6,border:"1px solid "+color,background:"transparent",color,fontSize:16,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}>-</button>
+                        <span style={{fontSize:13,fontWeight:"bold",minWidth:16,textAlign:"center"}}>{qty}</span>
+                        <button onClick={()=>updateQty(type.id,1)}
+                          style={{width:24,height:24,borderRadius:6,border:"1px solid "+color,background:color,color:"white",fontSize:16,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}>+</button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <div style={{marginTop:12,fontSize:12,color:"#888"}}>{selectedTypes.length} type{selectedTypes.length!==1?"s":""} selected</div>
+          </Card>
+        </div>
+      </div>
+
+      {/* ── Questions output ────────────────────────────────────────────── */}
+      {questions.length>0&&(
+        <div style={{maxWidth:1100,margin:"0 auto 48px",padding:"0 24px"}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:20}}>
+            <h2 style={{margin:0,fontSize:22}}>
+              Generated Questions{" "}
+              <span style={{color:"#aaa",fontSize:14,fontWeight:"normal"}}>({questions.length} total)</span>
+            </h2>
+            <button onClick={downloadDoc} disabled={downloading}
+              style={{padding:"10px 24px",borderRadius:8,border:"1px solid rgba(255,255,255,0.2)",
+                background:downloading?"rgba(255,255,255,0.05)":"rgba(255,255,255,0.1)",
+                color:"white",cursor:downloading?"wait":"pointer",fontSize:14}}>
+              {downloading?"Preparing…":"Download as Word (.doc)"}
+            </button>
+          </div>
+
+          <div style={{display:"flex",flexDirection:"column",gap:20}}>
+            {questions.map((q,i)=>{
+              const busy    = variantLoading[i];
+              const lotOpen = !!showLot[i];
+              const sitOpen = !!showSit[i];
+              return (
+                <div key={i}
+                  style={{background:"rgba(255,255,255,0.04)",border:"1px solid rgba(255,255,255,0.08)",
+                    borderLeft:"4px solid "+getTypeColor(q.type),borderRadius:12,overflow:"hidden",
+                    opacity:busy?0.6:1,transition:"opacity 0.2s"}}>
+
+                  {/* Question body */}
+                  <div style={{padding:"20px 24px"}}>
+                    <div style={{display:"flex",alignItems:"flex-start",gap:12,marginBottom:14}}>
+                      <span style={{background:getTypeColor(q.type),color:"white",padding:"2px 10px",borderRadius:20,fontSize:12,fontWeight:"bold",flexShrink:0}}>{q.type}</span>
+                      <p style={{margin:0,fontSize:15,lineHeight:1.6,fontWeight:"500",flex:1}}>
+                        <span style={{color:"#aaa",marginRight:8}}>Q{i+1}.</span>{q.question}
+                      </p>
+                      <button onClick={()=>copyQuestion(q,i)}
+                        style={{flexShrink:0,padding:"4px 12px",borderRadius:6,fontSize:12,cursor:"pointer",minWidth:70,
+                          border:"1px solid "+(copiedMap[i]?"#16a085":"rgba(255,255,255,0.2)"),
+                          background:copiedMap[i]?"rgba(22,160,133,0.25)":"rgba(255,255,255,0.06)",
+                          color:copiedMap[i]?"#4ecdc4":"#bbb"}}>
+                        {copiedMap[i]?"✓ Copied":"Copy"}
+                      </button>
+                    </div>
+                    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:14}}>
+                      {(q.options||[]).map((opt,j)=>{
+                        const letter  = LETTERS[j];
+                        const isAnswer= q.answer===letter;
+                        return (
+                          <div key={j}
+                            style={{padding:"8px 14px",borderRadius:8,fontSize:14,
+                              background:isAnswer?"rgba(22,160,133,0.2)":"rgba(255,255,255,0.05)",
+                              border:"1px solid "+(isAnswer?"#16a085":"rgba(255,255,255,0.08)"),
+                              color:isAnswer?"#4ecdc4":"#ccc",display:"flex",gap:8,alignItems:"flex-start"}}>
+                            <span style={{fontWeight:"bold",flexShrink:0}}>({letter})</span>
+                            <span>{cleanOption(opt)}</span>
+                            {isAnswer&&<span style={{marginLeft:"auto",flexShrink:0}}>✓</span>}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {q.explanation&&(
+                      <div style={{background:"rgba(22,160,133,0.08)",borderRadius:8,padding:"10px 14px",fontSize:13,color:"#aaa",borderLeft:"3px solid #16a085"}}>
+                        <span style={{color:"#4ecdc4",fontWeight:"bold"}}>Explanation: </span>{q.explanation}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Variant bar */}
+                  <div style={{borderTop:"1px solid rgba(255,255,255,0.07)",background:"rgba(0,0,0,0.2)",padding:"12px 20px"}}>
+                    <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+                      <span style={{fontSize:11,color:"#666",letterSpacing:0.5,textTransform:"uppercase",marginRight:4}}>Refresh as:</span>
+
+                      {[
+                        {id:"harder",    icon:"🔼", label:"Harder",    ac:"rgba(245,158,11,0.25)", bc:"#f59e0b", tc:"#fcd34d"},
+                        {id:"different", icon:"🔀", label:"Different", ac:"rgba(129,140,248,0.25)",bc:"#818cf8", tc:"#a5b4fc"},
+                      ].map(btn=>(
+                        <button key={btn.id} onClick={()=>runVariant(i,btn.id)} disabled={!!busy}
+                          style={{padding:"5px 14px",borderRadius:20,fontSize:13,cursor:busy?"wait":"pointer",fontWeight:"500",
+                            border:"1px solid "+(busy===btn.id?btn.bc:"rgba(255,255,255,0.15)"),
+                            background:busy===btn.id?btn.ac:"rgba(255,255,255,0.06)",
+                            color:busy===btn.id?btn.tc:"#ccc"}}>
+                          {busy===btn.id?"⏳…":btn.icon+" "+btn.label}
+                        </button>
+                      ))}
+
+                      <button onClick={()=>setShowSit(p=>({...p,[i]:!sitOpen}))} disabled={!!busy}
+                        style={{padding:"5px 14px",borderRadius:20,fontSize:13,cursor:busy?"wait":"pointer",fontWeight:"500",
+                          border:"1px solid "+(sitOpen?"#f97316":"rgba(255,255,255,0.15)"),
+                          background:sitOpen?"rgba(249,115,22,0.12)":"rgba(255,255,255,0.06)",
+                          color:sitOpen?"#fdba74":"#ccc"}}>
+                        🌍 New Situation
+                      </button>
+
+                      <button onClick={()=>setShowLot(p=>({...p,[i]:!lotOpen}))}
+                        style={{padding:"5px 14px",borderRadius:20,fontSize:13,cursor:"pointer",fontWeight:"500",
+                          border:"1px solid "+(lotOpen?"#34d399":"rgba(255,255,255,0.15)"),
+                          background:lotOpen?"rgba(52,211,153,0.15)":"rgba(255,255,255,0.06)",
+                          color:lotOpen?"#34d399":"#ccc"}}>
+                        💡 Line of Thought
+                      </button>
+                    </div>
+
+                    {/* New Situation panel */}
+                    {sitOpen&&(
+                      <div style={{marginTop:10,display:"flex",gap:8,alignItems:"flex-start"}}>
+                        <input value={sitText[i]||""} onChange={e=>{const v=e.target.value;setSitText(p=>({...p,[i]:v}));}}
+                          placeholder="Optional: type a situation or leave blank for a random one…"
+                          style={{...S.input,fontSize:13,flex:1}}/>
+                        <button onClick={()=>runVariant(i,"situation")} disabled={!!busy}
+                          style={{padding:"10px 18px",borderRadius:10,border:"none",color:"white",fontSize:13,fontWeight:"bold",flexShrink:0,
+                            background:"linear-gradient(135deg,#f97316,#ea580c)",cursor:busy?"wait":"pointer"}}>
+                          {busy==="situation"?"⏳…":"▶ Generate"}
+                        </button>
+                        <button onClick={()=>{setShowSit(p=>({...p,[i]:false}));setSitText(p=>({...p,[i]:""}));}}
+                          style={{padding:"10px 12px",borderRadius:10,border:"1px solid rgba(255,255,255,0.15)",background:"transparent",color:"#888",fontSize:13,cursor:"pointer",flexShrink:0}}>✕</button>
+                      </div>
+                    )}
+
+                    {/* Line of Thought panel */}
+                    {lotOpen&&(
+                      <div style={{marginTop:10,display:"flex",gap:8,alignItems:"flex-start"}}>
+                        <textarea value={lotText[i]||""} onChange={e=>{const v=e.target.value;setLotText(p=>({...p,[i]:v}));}}
+                          placeholder="Describe your direction… e.g. use a cricket scenario, story format, focus on negative numbers…"
+                          style={{...S.input,height:64,resize:"vertical",fontSize:13,flex:1}}/>
+                        <button onClick={()=>runVariant(i,"lot")} disabled={!!busy}
+                          style={{padding:"10px 18px",borderRadius:10,border:"none",color:"white",fontSize:13,fontWeight:"bold",flexShrink:0,alignSelf:"stretch",
+                            background:"linear-gradient(135deg,#34d399,#059669)",cursor:busy?"wait":"pointer"}}>
+                          {busy==="lot"?"⏳…":"▶ Refresh"}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
